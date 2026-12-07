@@ -303,10 +303,11 @@ for attempt in $(seq 1 12); do
     break
   fi
   ALLOWED=$((ALLOWED + 1))
-  [ "$ALLOWED" = 1 ] || [ $((USED - PRIOR)) = "$COST" ] \
-    || die "attempt $attempt cost $((USED - PRIOR)) msat where the one before it cost $COST, for the
-            same invoice amount; the refusal below is judged by that cost, so it has to be one number"
-  COST=$((USED - PRIOR))
+  STEP=$((USED - PRIOR))
+  [ "$ALLOWED" = 1 ] || [ "$STEP" = "$COST" ] \
+    || die "attempt $attempt cost $STEP msat where the one before it cost $COST, for the same
+            invoice amount; the refusal below is judged by that cost, so it has to be one number"
+  COST=$STEP
   note "attempt $attempt allowed; window now $USED of $LIMIT msat"
 done
 
@@ -325,7 +326,9 @@ done
 # window sentence from msat to sats under a green gate, and this suite, which
 # matched that sentence, went on expecting msat until the next full regtest run
 # (zu5.15). So each reason is ruled in or out by what `guardctl status`
-# reports. The sentence is printed for a person and read by nothing.
+# reports. Only the guard's fixed prefix is read, to know it was the guard that
+# refused (refused_by_the_guard); the sentence after it is printed for a person
+# and read by nothing.
 #
 #   per-payment   every attempt was the same invoice amount, so the refused one
 #                 cost what the last allowed one did; that is within
@@ -374,7 +377,7 @@ FITTED=$(spend_used)
           $FITTED msat), so the guard never priced it: $(last "$OUT")"
 ok "$ALLOWED payment(s) allowed, then one refused at the window ($PRIOR + $COST msat is over $LIMIT; $COST is within the $MAX_PAYMENT per-payment cap), and a $FITS_SATS sat payment that fits is still allowed — $(last "$REFUSAL")"
 
-AFTER=$(spend_used)
+AFTER=$FITTED   # nothing has moved the window since the fitting payment was read
 [ "$AFTER" -gt 0 ] \
   || die "the window is empty ($AFTER msat) after $ALLOWED allowed payments; §14 counts the
           ATTEMPT, and a counter that waited for settlement would be empty here too"
