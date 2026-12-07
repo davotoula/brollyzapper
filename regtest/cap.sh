@@ -173,6 +173,7 @@ ensure_liquidity() {
 
 spend_used() { guardctl status | jq -r '.spend_used_msat // 0'; }
 spend_limit() { guardctl status | jq -r '.spend_limit_msat // 0'; }
+max_payment() { guardctl status | jq -r '.max_payment_msat // 0'; }
 
 # reset_the_window empties the guard's rolling window, so the burst below starts
 # from a known headroom.
@@ -250,8 +251,9 @@ say "1. THE FIRST CRITERION: the guard refuses a payment over its rolling cap"
 # asserted, deliberately: what it takes depends on the per-payment cap and on
 # whatever fee limit lncli chooses, and a script that pinned "the fifth one" would
 # fail the first time either moved for a reason that has nothing to do with the
-# cap. What IS asserted is the shape — some were allowed, one was refused, and
-# the refusal names the window rather than the per-payment limit.
+# cap. What IS asserted is the shape: some were allowed, one was refused, and
+# the guard's own numbers say it was the window that refused it, not the
+# per-payment limit (see "WHICH LIMIT REFUSED IT" below).
 #
 # THE PAYMENTS NEED NO LIQUIDITY. The guard answers before LND performs the RPC,
 # so a payment that would fail to route is refused or counted at exactly the same
@@ -275,9 +277,16 @@ ensure_liquidity $(( LIMIT / 1000 + AMOUNT_SATS * 2 ))
 
 ALLOWED=0
 REFUSAL=""
+# COST is what the guard charged the window for the last ALLOWED attempt: the
+# invoice's amount plus whatever fee limit lncli sent, which only the guard's
+# window can tell this script. Every attempt is the same amount, so it is also
+# what the refused attempt would have cost.
+COST=0
+USED=$BEFORE
 for attempt in $(seq 1 12); do
   BOLT11=$(invoice "$AMOUNT_SATS")
   [ -n "$BOLT11" ] || die "the payer node would not mint a $AMOUNT_SATS sat invoice"
+  PRIOR=$USED
   OUT=$(rpc brollyzapper "$SPEND_MAC" sendpayment --force --pay_req "$BOLT11" --timeout 30s)
   USED=$(spend_used)
   if refused_by_the_guard "$OUT"; then
@@ -285,13 +294,29 @@ for attempt in $(seq 1 12); do
     # A refusal must not charge the window. That would be the cap leaking in the
     # direction nobody would notice: every refused payment bringing the next one
     # closer to being refused too.
-    [ "$USED" -le "$LIMIT" ] \
-      || die "the window holds $USED msat, over the $LIMIT msat limit — a refused payment was
-              counted"
+    # Equal to what it held before, not merely under the limit: a refusal that
+    # charged part of its cost would stay under the limit and still leak.
+    [ "$USED" = "$PRIOR" ] \
+      || die "the window went from $PRIOR to $USED msat across a REFUSED payment; a refusal must
+              leave it exactly as it was"
     note "attempt $attempt refused with the window at $USED of $LIMIT msat"
     break
   fi
   ALLOWED=$((ALLOWED + 1))
+  # An ALLOWED attempt that leaves the window past the limit is the first
+  # criterion failing, here and now. Without this a cap that is not applied runs
+  # on until the channel runs dry, and the first unroutable payment, handed back
+  # to the window, reads as a liquidity problem in the check below.
+  [ "$USED" -le "$LIMIT" ] \
+    || die "attempt $attempt was allowed and took the window to $USED msat, over the $LIMIT msat
+            limit; the cap is not being applied to payments made directly with the credential"
+  STEP=$((USED - PRIOR))
+  [ "$ALLOWED" = 1 ] || [ "$STEP" = "$COST" ] \
+    || die "attempt $attempt cost $STEP msat where the one before it cost $COST, for the same
+            invoice amount; the refusal below is judged by that cost, so it has to be one number. A
+            step of 0 is usually a payment that FAILED and was handed back to the window: check the
+            channel's liquidity before the guard"
+  COST=$STEP
   note "attempt $attempt allowed; window now $USED of $LIMIT msat"
 done
 
@@ -301,12 +326,77 @@ done
 [ "$ALLOWED" -gt 0 ] \
   || die "the FIRST attempt was refused, so this proves nothing about the window — it would read
           the same if the per-payment cap or the credential were the problem: $(last "$REFUSAL")"
-printf '%s' "$REFUSAL" | grep -q "over the limit of $LIMIT msat" \
-  || die "the refusal does not name the WINDOW limit, so it may be the per-payment cap or
-          something else entirely: $(last "$REFUSAL")"
-ok "$ALLOWED payment(s) allowed, then refused at the window — $(last "$REFUSAL")"
 
-AFTER=$(spend_used)
+# WHICH LIMIT REFUSED IT, decided from the guard's numbers and not from its
+# sentence. InterceptRequest (internal/guard/spendcap.go) refuses a payment it
+# could price for one of three reasons, checked in this order: over the
+# per-payment cap, holding too many attempts to record another, over the
+# window. It also refuses, with the same prefix, a request it cannot read or
+# price and an attempt it cannot write down.
+# Its wording is for the person paying, and it gets reworded: as0.12 moved the
+# window sentence from msat to sats under a green gate, and this suite, which
+# matched that sentence, went on expecting msat until the next full regtest run
+# (zu5.15). So each reason is ruled in or out by what `guardctl status`
+# reports. Only the guard's fixed prefix is read, to know it was the guard that
+# refused (refused_by_the_guard); the sentence after it is printed for a person
+# and read by nothing.
+#
+#   per-payment   every attempt was the same invoice amount and every allowed
+#                 one moved the window by the same COST (checked in the loop),
+#                 so the refused one would have cost COST too; that is within
+#                 max_payment_msat, so this cap did not refuse it.
+#   window        the window as the guard found it, plus that cost, is past
+#                 spend_limit_msat; so the window had to refuse it.
+#   record bound  status does not report the count, so it is ruled out by what
+#                 it does: a guard holding too many attempts refuses EVERY
+#                 payment until a record leaves (by ageing out, or by a FAILED
+#                 payment being handed back, and nothing here is in flight), so
+#                 a smaller one that fits what is left of the window has to be
+#                 allowed. That also rules out an unwritable state file, and a
+#                 guard refusing everything for any other reason.
+#
+# NOT ruled out here: a one-off failure to read or price the request (a node
+# that did not answer the guard's decode in time) on exactly the attempt that
+# crossed the window. Section 1b is the second sample: a full-size payment on a
+# fresh credential, refused again with the window still full.
+[ "$COST" -gt 0 ] \
+  || die "the last allowed payment added $COST msat to the window, so there is no cost to judge
+          the refusal by; §14 counts the ATTEMPT when it is allowed"
+MAX_PAYMENT=$(max_payment)
+[ "$COST" -le "$MAX_PAYMENT" ] \
+  || die "each payment costs $COST msat, over the $MAX_PAYMENT msat per-payment limit, so the
+          per-payment cap may be what refused it rather than the window: $(last "$REFUSAL")"
+[ $((PRIOR + COST)) -gt "$LIMIT" ] \
+  || die "the refused payment would have taken the window only to $((PRIOR + COST)) of $LIMIT msat,
+          so something other than the window refused it: $(last "$REFUSAL")"
+
+# HALF of what is left after a full-size fee, so it fits under any fee lncli
+# picks that is no larger for a smaller payment — including a 100% fee on a
+# small one, which only doubles the half. AFTER the three checks above, and it
+# has to be: they established that what is left is less than COST, which is
+# within the per-payment cap, so the fitting payment is under that cap too.
+# Earlier, a large window could make it a payment the per-payment cap refuses.
+FEE=$((COST - AMOUNT_SATS * 1000))
+FITS_SATS=$(( (LIMIT - PRIOR - FEE) / 2000 ))
+[ "$FITS_SATS" -gt 0 ] \
+  || die "the window has only $((LIMIT - PRIOR)) msat left, too little for a payment that fits, so
+          the record bound cannot be ruled out; pick an AMOUNT_SATS whose cost does not divide
+          $LIMIT msat almost exactly"
+BOLT11=$(invoice "$FITS_SATS")
+[ -n "$BOLT11" ] || die "the payer node would not mint a $FITS_SATS sat invoice"
+OUT=$(rpc brollyzapper "$SPEND_MAC" sendpayment --force --pay_req "$BOLT11" --timeout 30s)
+if refused_by_the_guard "$OUT"; then
+  die "a $FITS_SATS sat payment, which fits the $((LIMIT - PRIOR)) msat left in the window, was
+       refused too: the guard is refusing every payment, as it does when holding too many
+       attempts to record another, so the refusal above may not be the window's: $(last "$OUT")"
+fi
+FITTED=$(spend_used)
+[ "$FITTED" -gt "$PRIOR" ] \
+  || die "the $FITS_SATS sat payment was not refused, yet the window did not count it ($PRIOR ->
+          $FITTED msat), so the guard never priced it: $(last "$OUT")"
+ok "$ALLOWED payment(s) allowed, then one refused at the window ($PRIOR + $COST msat is over $LIMIT; $COST is within the $MAX_PAYMENT per-payment cap), and a $FITS_SATS sat payment that fits is still allowed — $(last "$REFUSAL")"
+
+AFTER=$FITTED   # nothing has moved the window since the fitting payment was read
 [ "$AFTER" -gt 0 ] \
   || die "the window is empty ($AFTER msat) after $ALLOWED allowed payments; §14 counts the
           ATTEMPT, and a counter that waited for settlement would be empty here too"
