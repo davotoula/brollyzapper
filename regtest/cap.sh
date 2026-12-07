@@ -173,6 +173,7 @@ ensure_liquidity() {
 
 spend_used() { guardctl status | jq -r '.spend_used_msat // 0'; }
 spend_limit() { guardctl status | jq -r '.spend_limit_msat // 0'; }
+max_payment() { guardctl status | jq -r '.max_payment_msat // 0'; }
 
 # reset_the_window empties the guard's rolling window, so the burst below starts
 # from a known headroom.
@@ -250,8 +251,9 @@ say "1. THE FIRST CRITERION: the guard refuses a payment over its rolling cap"
 # asserted, deliberately: what it takes depends on the per-payment cap and on
 # whatever fee limit lncli chooses, and a script that pinned "the fifth one" would
 # fail the first time either moved for a reason that has nothing to do with the
-# cap. What IS asserted is the shape — some were allowed, one was refused, and
-# the refusal names the window rather than the per-payment limit.
+# cap. What IS asserted is the shape: some were allowed, one was refused, and
+# the guard's own numbers say it was the window that refused it, not the
+# per-payment limit (see "WHICH LIMIT REFUSED IT" below).
 #
 # THE PAYMENTS NEED NO LIQUIDITY. The guard answers before LND performs the RPC,
 # so a payment that would fail to route is refused or counted at exactly the same
@@ -275,9 +277,16 @@ ensure_liquidity $(( LIMIT / 1000 + AMOUNT_SATS * 2 ))
 
 ALLOWED=0
 REFUSAL=""
+# COST is what the guard charged the window for the last ALLOWED attempt: the
+# invoice's amount plus whatever fee limit lncli sent, which only the guard's
+# window can tell this script. Every attempt is the same amount, so it is also
+# what the refused attempt would have cost.
+COST=0
+USED=$BEFORE
 for attempt in $(seq 1 12); do
   BOLT11=$(invoice "$AMOUNT_SATS")
   [ -n "$BOLT11" ] || die "the payer node would not mint a $AMOUNT_SATS sat invoice"
+  PRIOR=$USED
   OUT=$(rpc brollyzapper "$SPEND_MAC" sendpayment --force --pay_req "$BOLT11" --timeout 30s)
   USED=$(spend_used)
   if refused_by_the_guard "$OUT"; then
@@ -292,6 +301,10 @@ for attempt in $(seq 1 12); do
     break
   fi
   ALLOWED=$((ALLOWED + 1))
+  [ "$ALLOWED" = 1 ] || [ $((USED - PRIOR)) = "$COST" ] \
+    || die "attempt $attempt cost $((USED - PRIOR)) msat where the one before it cost $COST, for the
+            same invoice amount; the refusal below is judged by that cost, so it has to be one number"
+  COST=$((USED - PRIOR))
   note "attempt $attempt allowed; window now $USED of $LIMIT msat"
 done
 
@@ -301,10 +314,60 @@ done
 [ "$ALLOWED" -gt 0 ] \
   || die "the FIRST attempt was refused, so this proves nothing about the window — it would read
           the same if the per-payment cap or the credential were the problem: $(last "$REFUSAL")"
-printf '%s' "$REFUSAL" | grep -q "over the limit of $LIMIT msat" \
-  || die "the refusal does not name the WINDOW limit, so it may be the per-payment cap or
-          something else entirely: $(last "$REFUSAL")"
-ok "$ALLOWED payment(s) allowed, then refused at the window — $(last "$REFUSAL")"
+
+# WHICH LIMIT REFUSED IT, decided from the guard's numbers and not from its
+# sentence. The guard refuses a payment for one of three reasons, checked in
+# this order by InterceptRequest in internal/guard/spendcap.go: over the
+# per-payment cap, holding too many attempts to record another, over the window.
+# Its wording is for the person paying, and it gets reworded: as0.12 moved the
+# window sentence from msat to sats under a green gate, and this suite, which
+# matched that sentence, went on expecting msat until the next full regtest run
+# (zu5.15). So each reason is ruled in or out by what `guardctl status`
+# reports. The sentence is printed for a person and read by nothing.
+#
+#   per-payment   every attempt was the same invoice amount, so the refused one
+#                 cost what the last allowed one did; that is within
+#                 max_payment_msat, so this cap did not refuse it.
+#   window        the window as the guard found it, plus that cost, is past
+#                 spend_limit_msat; so the window had to refuse it.
+#   record bound  status does not report the count, so it is ruled out by what
+#                 it does: a guard holding too many attempts refuses EVERY
+#                 payment, so a smaller one that fits what is left of the window
+#                 has to be allowed. That also fails a guard refusing everything
+#                 for any other reason.
+[ "$COST" -gt 0 ] \
+  || die "the last allowed payment added $COST msat to the window, so there is no cost to judge
+          the refusal by; §14 counts the ATTEMPT when it is allowed"
+MAX_PAYMENT=$(max_payment)
+[ "$COST" -le "$MAX_PAYMENT" ] \
+  || die "each payment costs $COST msat, over the $MAX_PAYMENT msat per-payment limit, so the
+          per-payment cap may be what refused it rather than the window: $(last "$REFUSAL")"
+[ $((PRIOR + COST)) -gt "$LIMIT" ] \
+  || die "the refused payment would have taken the window only to $((PRIOR + COST)) of $LIMIT msat,
+          so something other than the window refused it: $(last "$REFUSAL")"
+
+# HALF of what is left after a full-size fee, so it fits under any fee lncli
+# picks that is no larger for a smaller payment — including a 100% fee on a
+# small one, which only doubles the half.
+FEE=$((COST - AMOUNT_SATS * 1000))
+FITS_SATS=$(( (LIMIT - PRIOR - FEE) / 2000 ))
+[ "$FITS_SATS" -gt 0 ] \
+  || die "the window has only $((LIMIT - PRIOR)) msat left, too little for a payment that fits, so
+          the record bound cannot be ruled out; pick an AMOUNT_SATS whose cost does not divide
+          $LIMIT msat almost exactly"
+BOLT11=$(invoice "$FITS_SATS")
+[ -n "$BOLT11" ] || die "the payer node would not mint a $FITS_SATS sat invoice"
+OUT=$(rpc brollyzapper "$SPEND_MAC" sendpayment --force --pay_req "$BOLT11" --timeout 30s)
+if refused_by_the_guard "$OUT"; then
+  die "a $FITS_SATS sat payment, which fits the $((LIMIT - PRIOR)) msat left in the window, was
+       refused too: the guard is refusing every payment, as it does when holding too many
+       attempts to record another, so the refusal above may not be the window's: $(last "$OUT")"
+fi
+FITTED=$(spend_used)
+[ "$FITTED" -gt "$PRIOR" ] \
+  || die "the $FITS_SATS sat payment was not refused, yet the window did not count it ($PRIOR ->
+          $FITTED msat), so the guard never priced it: $(last "$OUT")"
+ok "$ALLOWED payment(s) allowed, then one refused at the window ($PRIOR + $COST msat is over $LIMIT; $COST is within the $MAX_PAYMENT per-payment cap), and a $FITS_SATS sat payment that fits is still allowed — $(last "$REFUSAL")"
 
 AFTER=$(spend_used)
 [ "$AFTER" -gt 0 ] \
