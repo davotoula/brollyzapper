@@ -140,6 +140,9 @@ func TestEveryGuardRefusalCarriesTheTextCapShGrepsFor(t *testing.T) {
 		// 1 000 msat fits the 4 000 left, so only the write can refuse it. The
 		// directory is what stateStore writes beside and renames into, the same
 		// failure operator_test.go uses for a read-only volume.
+		if os.Geteuid() == 0 {
+			t.Skip("root writes through directory permissions; this needs a write that fails")
+		}
 		if err := os.Chmod(d.data, 0o500); err != nil {
 			t.Fatal(err)
 		}
@@ -147,14 +150,14 @@ func TestEveryGuardRefusalCarriesTheTextCapShGrepsFor(t *testing.T) {
 		refused(t, attempt(t, node, 7, invoiceFor(t, node, "unwritable", 1_000)))
 	})
 	t.Run("at the record bound", func(t *testing.T) {
-		node := lndtest.Start(t)
-		d := guardDirs(t, node)
-		g := openGuardFull(t, node, d, guard.Options{MaxWindowAttempts: 1},
+		bounded := lndtest.Start(t)
+		bd := guardDirs(t, bounded)
+		bg := openGuardFull(t, bounded, bd, guard.Options{MaxWindowAttempts: 1},
 			serverAddr(), true, caps{window: 1_000_000, payment: 1_000_000})
-		serveMiddleware(t, node, g)
-		if f := attempt(t, node, 1, invoiceFor(t, node, "filler", 1_000)); f.GetError() != "" {
+		serveMiddleware(t, bounded, bg)
+		if f := attempt(t, bounded, 1, invoiceFor(t, bounded, "filler", 1_000)); f.GetError() != "" {
 			t.Fatalf("the one attempt the bound allows was refused: %q", f.GetError())
 		}
-		refused(t, attempt(t, node, 2, invoiceFor(t, node, "over-the-bound", 1_000)))
+		refused(t, attempt(t, bounded, 2, invoiceFor(t, bounded, "over-the-bound", 1_000)))
 	})
 }
