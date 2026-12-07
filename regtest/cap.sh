@@ -294,9 +294,11 @@ for attempt in $(seq 1 12); do
     # A refusal must not charge the window. That would be the cap leaking in the
     # direction nobody would notice: every refused payment bringing the next one
     # closer to being refused too.
-    [ "$USED" -le "$LIMIT" ] \
-      || die "the window holds $USED msat, over the $LIMIT msat limit — a refused payment was
-              counted"
+    # Equal to what it held before, not merely under the limit: a refusal that
+    # charged part of its cost would stay under the limit and still leak.
+    [ "$USED" = "$PRIOR" ] \
+      || die "the window went from $PRIOR to $USED msat on a REFUSED payment — a refused payment
+              was counted"
     note "attempt $attempt refused with the window at $USED of $LIMIT msat"
     break
   fi
