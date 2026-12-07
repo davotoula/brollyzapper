@@ -350,7 +350,10 @@ MAX_PAYMENT=$(max_payment)
 
 # HALF of what is left after a full-size fee, so it fits under any fee lncli
 # picks that is no larger for a smaller payment — including a 100% fee on a
-# small one, which only doubles the half.
+# small one, which only doubles the half. AFTER the three checks above, and it
+# has to be: they established that what is left is less than COST, which is
+# within the per-payment cap, so the fitting payment is under that cap too.
+# Earlier, a large window could make it a payment the per-payment cap refuses.
 FEE=$((COST - AMOUNT_SATS * 1000))
 FITS_SATS=$(( (LIMIT - PRIOR - FEE) / 2000 ))
 [ "$FITS_SATS" -gt 0 ] \
