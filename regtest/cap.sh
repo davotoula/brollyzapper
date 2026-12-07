@@ -297,8 +297,8 @@ for attempt in $(seq 1 12); do
     # Equal to what it held before, not merely under the limit: a refusal that
     # charged part of its cost would stay under the limit and still leak.
     [ "$USED" = "$PRIOR" ] \
-      || die "the window went from $PRIOR to $USED msat on a REFUSED payment — a refused payment
-              was counted"
+      || die "the window went from $PRIOR to $USED msat across a REFUSED payment; a refusal must
+              leave it exactly as it was"
     note "attempt $attempt refused with the window at $USED of $LIMIT msat"
     break
   fi
@@ -306,7 +306,9 @@ for attempt in $(seq 1 12); do
   STEP=$((USED - PRIOR))
   [ "$ALLOWED" = 1 ] || [ "$STEP" = "$COST" ] \
     || die "attempt $attempt cost $STEP msat where the one before it cost $COST, for the same
-            invoice amount; the refusal below is judged by that cost, so it has to be one number"
+            invoice amount; the refusal below is judged by that cost, so it has to be one number. A
+            step of 0 is usually a payment that FAILED and was handed back to the window: check the
+            channel's liquidity before the guard"
   COST=$STEP
   note "attempt $attempt allowed; window now $USED of $LIMIT msat"
 done
@@ -319,9 +321,11 @@ done
           the same if the per-payment cap or the credential were the problem: $(last "$REFUSAL")"
 
 # WHICH LIMIT REFUSED IT, decided from the guard's numbers and not from its
-# sentence. The guard refuses a payment for one of three reasons, checked in
-# this order by InterceptRequest in internal/guard/spendcap.go: over the
-# per-payment cap, holding too many attempts to record another, over the window.
+# sentence. InterceptRequest (internal/guard/spendcap.go) refuses a payment it
+# could price for one of three reasons, checked in this order: over the
+# per-payment cap, holding too many attempts to record another, over the
+# window. It also refuses, with the same prefix, a request it cannot read or
+# price and an attempt it cannot write down.
 # Its wording is for the person paying, and it gets reworded: as0.12 moved the
 # window sentence from msat to sats under a green gate, and this suite, which
 # matched that sentence, went on expecting msat until the next full regtest run
@@ -330,16 +334,24 @@ done
 # refused (refused_by_the_guard); the sentence after it is printed for a person
 # and read by nothing.
 #
-#   per-payment   every attempt was the same invoice amount, so the refused one
-#                 cost what the last allowed one did; that is within
+#   per-payment   every attempt was the same invoice amount and every allowed
+#                 one moved the window by the same COST (checked in the loop),
+#                 so the refused one would have cost COST too; that is within
 #                 max_payment_msat, so this cap did not refuse it.
 #   window        the window as the guard found it, plus that cost, is past
 #                 spend_limit_msat; so the window had to refuse it.
 #   record bound  status does not report the count, so it is ruled out by what
 #                 it does: a guard holding too many attempts refuses EVERY
-#                 payment, so a smaller one that fits what is left of the window
-#                 has to be allowed. That also fails a guard refusing everything
-#                 for any other reason.
+#                 payment until a record leaves (by ageing out, or by a FAILED
+#                 payment being handed back, and nothing here is in flight), so
+#                 a smaller one that fits what is left of the window has to be
+#                 allowed. That also rules out an unwritable state file, and a
+#                 guard refusing everything for any other reason.
+#
+# NOT ruled out here: a one-off failure to read or price the request (a node
+# that did not answer the guard's decode in time) on exactly the attempt that
+# crossed the window. Section 1b is the second sample: a full-size payment on a
+# fresh credential, refused again with the window still full.
 [ "$COST" -gt 0 ] \
   || die "the last allowed payment added $COST msat to the window, so there is no cost to judge
           the refusal by; §14 counts the ATTEMPT when it is allowed"
