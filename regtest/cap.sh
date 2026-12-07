@@ -303,6 +303,13 @@ for attempt in $(seq 1 12); do
     break
   fi
   ALLOWED=$((ALLOWED + 1))
+  # An ALLOWED attempt that leaves the window past the limit is the first
+  # criterion failing, here and now. Without this a cap that is not applied runs
+  # on until the channel runs dry, and the first unroutable payment, handed back
+  # to the window, reads as a liquidity problem in the check below.
+  [ "$USED" -le "$LIMIT" ] \
+    || die "attempt $attempt was allowed and took the window to $USED msat, over the $LIMIT msat
+            limit; the cap is not being applied to payments made directly with the credential"
   STEP=$((USED - PRIOR))
   [ "$ALLOWED" = 1 ] || [ "$STEP" = "$COST" ] \
     || die "attempt $attempt cost $STEP msat where the one before it cost $COST, for the same
