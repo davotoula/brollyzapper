@@ -1,7 +1,6 @@
 package guard_test
 
 import (
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -82,6 +81,12 @@ func capScriptsRefusalPattern(t *testing.T) (pattern string, line int) {
 // instead would be exactly the drift this exists for, so every caller is
 // driven, through the node, and what is asserted is the error LND relays — the
 // text that reaches lncli, not a value inside the guard.
+//
+// AND EACH LIMIT, though the three share one call today. Splitting that switch
+// so a branch returns its own error is the likeliest way a refusal loses the
+// prefix, and one case per call site would not see it. The window case is also
+// the refusal cap.sh's first criterion is about. Two review passes proposed
+// cutting to one case per call site; this is why not.
 func TestEveryGuardRefusalCarriesTheTextCapShGrepsFor(t *testing.T) {
 	pattern, line := capScriptsRefusalPattern(t)
 
@@ -145,7 +150,7 @@ func TestEveryGuardRefusalCarriesTheTextCapShGrepsFor(t *testing.T) {
 		node := lndtest.Start(t)
 		d := guardDirs(t, node)
 		g := openGuardFull(t, node, d, guard.Options{MaxWindowAttempts: 1},
-			netip.MustParseAddr("10.21.0.17"), true, caps{window: 1_000_000, payment: 1_000_000})
+			serverAddr(), true, caps{window: 1_000_000, payment: 1_000_000})
 		serveMiddleware(t, node, g)
 		if f := attempt(t, node, 1, invoiceFor(t, node, "filler", 1_000)); f.GetError() != "" {
 			t.Fatalf("the one attempt the bound allows was refused: %q", f.GetError())
