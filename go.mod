@@ -54,7 +54,19 @@ go 1.27.0
 // GO-2026-6859 — an HTTP/1 server crash from a MaxBytesReader header race in
 // net/http, reachable from the server's own listeners. The floor and the two
 // digests moved together; nothing else moved.
-toolchain go1.27.4
+//
+// Moved again 14 Dec 2026 (BrollyZap-6bv): golang:1.27-alpine@sha256:116c17d8…
+// ships go1.27.5 on both platforms (GOLANG_VERSION in the image config, read
+// for linux/amd64 and linux/arm64), and 1.27.5 carries the fixes for six
+// standard-library advisories govulncheck reported reachable at 1.27.4 —
+// GO-2026-7037, -7038, -7039, -7049, -7051 and -7052, in net/http,
+// net/http/httputil, mime/multipart and encoding/json. The floor and the two
+// digests moved together, and this time that was not enough: GO-2026-7051
+// (IDNA processing) is also in golang.org/x/net, fixed there in v0.64.0, and
+// with the floor alone govulncheck still reported it through x/net v0.62.0.
+// So the floor and Dependabot's module bump, which carries x/net v0.64.0 as an
+// indirect (PR 135), landed as one PR.
+toolchain go1.27.5
 
 require (
 	github.com/coder/websocket v1.8.16
