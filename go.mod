@@ -13,8 +13,9 @@ go 1.27.0
 // This is the floor, not a pin: a newer toolchain in the image is used as-is.
 //
 // IT MUST NEVER EXCEED THE GO THE PINNED IMAGES SHIP, and NOTHING ENFORCED
-// THAT when this was written (`make toolchain-floor` does now, 0vk.39) — which
-// is why it is written here rather than assumed. This line governs
+// THAT when this was written — which is why it is written here rather than
+// assumed. `make toolchain-floor` does now (0vk.39), and in both directions: a
+// floor BELOW the image is refused too. This line governs
 // the gate: locally GOTOOLCHAIN is `auto`, so `go` downloads exactly this
 // toolchain, and on CI setup-go reads THIS line (not the `go` directive above)
 // and puts that Go on PATH. It does NOT reach the image build. Both Dockerfiles

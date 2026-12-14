@@ -5,9 +5,9 @@
 # has a cost: a pin does not move when upstream patches. `make vuln` in the
 # gate is what says a move is NEEDED — it is the reason the Go toolchain floor
 # exists in go.mod — but nothing in the tree PROPOSES one. This file is that
-# proposer — for everything but the Go floor itself, which is raised by hand
-# (below) — and nothing more: a Dependabot PR is a suggestion that still has to
-# pass the same gate as any other change.
+# proposer for what its five entries cover — which is not the Go floor, raised
+# by hand (below) — and nothing more: a Dependabot PR is a suggestion that
+# still has to pass the same gate as any other change.
 #
 # Five update entries across three ecosystems, and the one deliberately absent:
 #
@@ -28,21 +28,24 @@
 #                   ecosystem is ever added, it must `ignore`
 #                   ghcr.io/davotoula/* explicitly.
 #
-# The two halves of a Go bump cannot be grouped, because grouping cannot span
-# ecosystems: go.mod's `toolchain` floor is gomod, and golang:1.27-alpine is
-# docker. NOR DO THEY ARRIVE AS A PAIR — this paragraph said they did until
-# 14 Dec 2026 (BrollyZap-6bv).
+# The two halves of a Go bump are not grouped. go.mod's `toolchain` floor is
+# gomod and golang:1.27-alpine is docker, and a `groups:` block belongs to one
+# entry, so it cannot span ecosystems. (A top-level `multi-ecosystem-groups`
+# can, and is not configured here; it would have nothing to pair, because the
+# gomod entry has never proposed the toolchain line.) NOR DO THE HALVES ARRIVE
+# AS A PAIR — this paragraph said they did until 14 Dec 2026 (BrollyZap-6bv).
 #
 # So the Go floor raise is MANUAL, and `make vuln` going red is the usual sign
 # that one is due. The floor and both digests move in ONE change: the toolchain
 # line in go.mod and in both regtest tool modules, and the golang digest in
 # both Dockerfiles. Otherwise the gate tests a different Go than the image
 # ships, which is exactly the failure the toolchain floor was added to end;
-# `make toolchain-floor` refuses either half without the other. The docker
-# entry can still propose a golang digest: one that ships the Go the floor
-# already names is a rebuild, which `make toolchain-floor` accepts, and one
-# that ships a newer Go stays red there until the floor is raised by hand on
-# its branch.
+# `make toolchain-floor` refuses either half without the other, and
+# `internal/arch` refuses a tool module left behind. The docker entry can still
+# propose a golang digest: one that ships the Go the floor already names is a
+# new digest of the same Go, which `make toolchain-floor` accepts, and one that
+# ships a newer Go stays red there until the floor is raised by hand on its
+# branch.
 #
 # How that is known. Both schedules are the same day, which was meant to make
 # the pair arrive together. Across five floor raises (2 Sep, 14 Oct, 21 Oct,
@@ -53,11 +56,14 @@
 #
 # What the 14 Dec runs did, from their own logs (49234740221 docker,
 # 49234741142 gomod). The docker run printed "Skipping tag 1.27-alpine due to
-# cooldown period": the tag had been pushed on 11 Dec, 2.9 days earlier, and
-# already shipped go1.27.5. The gomod run printed "cooldown days: 3" as it held
-# back a two-day-old grpc release, and used the toolchain line only to fetch
-# go1.27.4 to run under. Nothing in this file sets a cooldown, the docker log
-# gives no number, and neither log says where the period comes from.
+# cooldown period": the tag had last been pushed on 11 Dec, 2.9 days earlier,
+# and already shipped go1.27.5. The gomod run printed "Days since release: 2
+# (cooldown days: 3)" as it held back a grpc release, and used the toolchain
+# line only to fetch go1.27.4 to run under. Nothing in this file sets a
+# cooldown, the docker log gives no number, and neither log says where the
+# period comes from. GitHub's Dependabot options reference, as read on 14 Dec
+# 2026, does: a default cooldown of 3 days applies to version updates when
+# `cooldown` is not configured.
 #
 # This file is the reproducible half. Dependabot ALERTS and SECURITY UPDATES
 # are repository settings, not files, and so — like everything in Settings —
@@ -146,11 +152,12 @@ updates:
   # Dockerfile.guard, which sit at the repo root under non-default names.
   #
   # Grouped with no update-type filter — ALL of it in one PR — because the two
-  # files carry the SAME two digests and must not drift apart: two PRs merged a
-  # week apart would leave the guard and the server on different base images.
-  # `make toolchain-floor` refuses that when the two golang digests ship
-  # different Go; two digests of the same Go, or a split in the distroless
-  # runtime, it does not look at.
+  # files carry the SAME two digests and must not drift apart. Every Dependabot
+  # image commit so far (nine, to 14 Dec 2026) has moved a digest in both files
+  # at once. If the guard and the server did end up on golang digests shipping
+  # different Go, `make toolchain-floor` refuses it — this comment used to say
+  # no test in this tree would notice. Two digests of the same Go, or a split
+  # in the distroless runtime, it does not look at.
   - package-ecosystem: docker
     directory: "/"
     schedule:
