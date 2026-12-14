@@ -2,7 +2,7 @@ module zaptool
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/nbd-wtf/go-nostr v0.52.3
 

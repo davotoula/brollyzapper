@@ -12,8 +12,10 @@ go 1.27.0
 // crypto/x509, net/http and html/template, and all reachable (review L12).
 // This is the floor, not a pin: a newer toolchain in the image is used as-is.
 //
-// IT MUST NEVER EXCEED THE GO THE PINNED IMAGES SHIP, and NOTHING ENFORCES
-// THAT — which is why it is written here rather than assumed. This line governs
+// IT MUST NEVER EXCEED THE GO THE PINNED IMAGES SHIP, and NOTHING ENFORCED
+// THAT when this was written — which is why it is written here rather than
+// assumed. `make toolchain-floor` does now (0vk.39), and in both directions: a
+// floor BELOW the image is refused too. This line governs
 // the gate: locally GOTOOLCHAIN is `auto`, so `go` downloads exactly this
 // toolchain, and on CI setup-go reads THIS line (not the `go` directive above)
 // and puts that Go on PATH. It does NOT reach the image build. Both Dockerfiles
@@ -54,14 +56,27 @@ go 1.27.0
 // GO-2026-6859 — an HTTP/1 server crash from a MaxBytesReader header race in
 // net/http, reachable from the server's own listeners. The floor and the two
 // digests moved together; nothing else moved.
-toolchain go1.27.4
+//
+// Moved again 14 Dec 2026 (BrollyZap-6bv): golang:1.27-alpine@sha256:116c17d8…
+// ships go1.27.5 on both platforms (GOLANG_VERSION in the image config, read
+// for linux/amd64 and linux/arm64), and 1.27.5 carries the fixes for six
+// standard-library advisories govulncheck reported reachable at 1.27.4 —
+// GO-2026-7037, -7038, -7039, -7049, -7051 and -7052, in net/http,
+// net/http/httputil, mime/multipart and encoding/json. The floor and the two
+// digests moved together and, as on 14 Oct (x/net v0.60.0, ee9f6be), that was
+// not enough: GO-2026-7051 (IDNA processing) is also in golang.org/x/net,
+// fixed there in v0.64.0, and with the floor alone govulncheck still reported
+// it through x/net v0.62.0. So the floor landed in one PR with Dependabot's
+// module bump (cherry-picked from its PR 135), which carries x/net v0.64.0 as
+// an indirect.
+toolchain go1.27.5
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/nbd-wtf/go-nostr v0.52.3
-	golang.org/x/crypto v0.59.0
-	golang.org/x/mod v0.43.0
-	google.golang.org/grpc v1.85.0
+	golang.org/x/crypto v0.61.0
+	golang.org/x/mod v0.44.0
+	google.golang.org/grpc v1.85.1
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/macaroon.v2 v2.1.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -97,9 +112,9 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	golang.org/x/arch v0.15.0 // indirect
 	golang.org/x/exp v0.0.0-20250305212735-054e65f0b394 // indirect
-	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
