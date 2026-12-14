@@ -61,11 +61,12 @@ go 1.27.0
 // standard-library advisories govulncheck reported reachable at 1.27.4 —
 // GO-2026-7037, -7038, -7039, -7049, -7051 and -7052, in net/http,
 // net/http/httputil, mime/multipart and encoding/json. The floor and the two
-// digests moved together, and this time that was not enough: GO-2026-7051
-// (IDNA processing) is also in golang.org/x/net, fixed there in v0.64.0, and
-// with the floor alone govulncheck still reported it through x/net v0.62.0.
-// So the floor and Dependabot's module bump, which carries x/net v0.64.0 as an
-// indirect (PR 135), landed as one PR.
+// digests moved together and, as on 14 Oct (x/net v0.60.0, ee9f6be), that was
+// not enough: GO-2026-7051 (IDNA processing) is also in golang.org/x/net,
+// fixed there in v0.64.0, and with the floor alone govulncheck still reported
+// it through x/net v0.62.0. So the floor landed in one PR with Dependabot's
+// module bump (cherry-picked from its PR 135), which carries x/net v0.64.0 as
+// an indirect.
 toolchain go1.27.5
 
 require (
