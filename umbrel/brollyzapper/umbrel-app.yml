@@ -2,7 +2,7 @@ manifestVersion: 1
 id: brollyzapper
 category: bitcoin
 name: BrollyZapper
-version: "0.1.24"
+version: "0.1.25"
 tagline: Receive Nostr zaps and connect wallets to your own Lightning node
 description: >-
   BrollyZapper adds Nostr zap receiving (NIP-57) and Nostr Wallet Connect
@@ -44,12 +44,11 @@ description: >-
 # this stays empty — a lint that has to be deleted the week after it lands is
 # worse than the comment you are reading.
 releaseNotes: >-
-  Received zaps now carry their payment preimage to a connected wallet: list_transactions reveals it
-  on every incoming payment, and lookup_invoice carries the preimage and the settle time once an
-  invoice settles, so a wallet that shows proof of payment shows it for received zaps as well as
-  sent ones. A withheld preimage is now absent rather than empty, and lookup_invoice no longer
-  reports the year 1 as every settled invoice's settle time. Built with Go 1.27.3, which fixes a
-  certificate-verification advisory reachable from this app. Nothing to do on upgrade.
+  Built with Go 1.27.5, which fixes seven standard-library security advisories reachable from this
+  app. Amounts now read as whole sats (2000, not 2000.000) on every page and in the guard's own
+  messages, and a millisat remainder is still shown when there is one. Wide tables scroll inside the
+  page instead of pushing it sideways on a phone. The sign-in page answers HEAD requests, so an
+  uptime monitor pointed at it no longer reports the app as down. Nothing to do on upgrade.
 
 developer: davotoula
 website: https://github.com/davotoula/brollyzapper

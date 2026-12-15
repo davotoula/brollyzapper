@@ -2,6 +2,60 @@
 
 This file starts at 0.1.13; this repository's history begins at 0.1.16.
 
+## 0.1.25 — 2026-12-15
+
+The housekeeping release. Twenty-five pull requests since 0.1.24: five you can see in the admin
+pages, two that raise the Go toolchain for security advisories, one that rewrites the documentation
+on spending budgets, and seventeen that are dependency bumps, test tooling and repository upkeep.
+Nothing changes in how zaps are received or payments are made.
+
+The reason to cut it now is Go 1.27.5. The 0.1.24 images were built with Go 1.27.3, and seven
+standard-library advisories reachable from this app have been fixed since; six of them arrived
+together with Go 1.27.5 and turned the gate red for every pull request on 14 Dec.
+
+Three of the five visible fixes came from outside contributors, the first this project has had.
+Thank you Mekdou23, enidchen0125 and bfs2021.
+
+### Changed
+
+- **Built with Go 1.27.5.** It fixes GO-2026-7037, -7038, -7039, -7049, -7051 and -7052 (HTTP,
+  multipart forms, JSON decoding and IDNA handling in the standard library), all reported reachable
+  by govulncheck at 1.27.4, and 1.27.4 before it fixed GO-2026-6859, an HTTP/1 server crash.
+  `golang.org/x/net` moves to 0.64.0 because GO-2026-7051 lives in its copy of the code too. The
+  toolchain floor and the base-image digests moved together, as the gate requires.
+- **Amounts read as whole sats.** A balance of 2000 sats is shown as `2000`, not `2000.000`. A
+  millisat remainder is still shown when there is one (`1.5`), with nothing rounded away. (#115,
+  Mekdou23)
+- **The guard speaks sats too.** Its cap changes and spend refusals used to quote raw millisats
+  beside pages that showed sats. They now read the same way as the pages, and the spending window
+  is "24 hours" where it used to be "24h0m0s". (#119)
+- **Spending budgets are per connection, and the documentation now says so.** Every wallet app you
+  pair has its own daily budget and its own per-payment cap. The store description, the README and
+  a new section in `OPERATING.md` explain this and how the limits stack: three apps with a
+  100,000 sat budget each still cannot spend more than the guard's 24-hour limit between them. The
+  *No limits* box on the Connections page no longer claims to ignore the two fields beside it; a
+  typed limit with the box ticked is refused, which is what the app already did. (#117)
+- Dependency bumps proposed by Dependabot and gated before merge: `google.golang.org/grpc` 1.86.0
+  (its transport error tables re-read against the payment path's list at 1.85.1 and at 1.86.0,
+  unchanged), `modernc.org/sqlite` 1.64.0, `github.com/coder/websocket` 1.8.16,
+  `golang.org/x/crypto` 0.61.0 and `golang.org/x/mod` 0.44.0; the golang and distroless base images
+  refreshed by digest; the CI actions to their current patch releases.
+
+### Fixed
+
+- **Wide tables no longer push the page sideways.** The Security page overflowed on a narrow screen
+  (#112, enidchen0125), and a 64-character payment hash made the Wallet page 937 px wide on a
+  390 px phone. Every table now scrolls inside its own wrapper and the page stays put, and on a
+  wide screen the rows use the full column. (#116, Mekdou23)
+- **The sign-in page answers `HEAD`.** An uptime monitor pointed at `/login` sends `HEAD`, got a
+  405, and reported a running app as down. (#123, bfs2021) Point a monitor at `/health` all the
+  same; it is public and it is what the app offers for the purpose.
+- `regtest/cap.sh` decided which limit had refused a payment by reading the guard's sentence, so the
+  wording change above broke it. It now reads the guard's own numbers, and a test ties the one
+  phrase it still needs to the guard's code.
+
+Nothing to do on upgrade. No migration; schema stays 15. No new environment line.
+
 ## 0.1.24 — 2026-11-05
 
 The preimage release. Nine pull requests since 0.1.23: one user-visible, one a security floor, seven
