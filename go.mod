@@ -72,7 +72,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/nbd-wtf/go-nostr v0.52.3
 	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.44.0
